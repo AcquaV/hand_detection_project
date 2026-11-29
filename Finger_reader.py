@@ -3,13 +3,13 @@ import mediapipe as mp
 import numpy as np
 
 # Image enhancement parameters
-CONTRAST = 1.25
-BRIGHTNESS = 0.25
-SATURATION = 1.10
-UNSHARP_AMOUNT = 1.25
-UNSHARP_THRESHOLD = -0.5
+CONTRAST = 1.08
+BRIGHTNESS = 8
+SATURATION = 1.15
+UNSHARP_AMOUNT = 1.35
+UNSHARP_THRESHOLD = -0.35
 UNSHARP_SIGMA = 1.5
-CLAHE_CLIP_LIMIT = 1.5
+CLAHE_CLIP_LIMIT = 2.0
 CLAHE_GRID_SIZE = (8, 8)
 
 #detection parameters
