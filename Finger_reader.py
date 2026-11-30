@@ -1,4 +1,7 @@
 import cv2
+import json
+import os
+from pathlib import Path
 import mediapipe as mp
 import numpy as np
 import random
@@ -18,99 +21,121 @@ CLAHE_GRID_SIZE = (8, 8)
 DETECTION_CONFIDENCE = 0.7
 TRACKING_CONFIDENCE = 0.6
 
-GESTURES_DB = {
-    # --- Gesture statiche pure (chiave = tupla (Pollice, Indice, Medio, Anulare, Mignolo)) ---
-    (0, 0, 0, 0, 0): {
-        "id": "ROCK",
-        "name": "Sasso / Pugno",
-        "image": cv2.imread("assets/sasso.png", cv2.IMREAD_UNCHANGED),
-    },
-    (1, 1, 1, 1, 1): {
-        "id": "PAPER",
-        "name": "Carta / Mano Aperta",
-        "image": cv2.imread("assets/carta.png", cv2.IMREAD_UNCHANGED),
-    },
-    (0, 1, 1, 0, 0): {
-        "id": "SCISSORS",
-        "name": "Forbice / Vittoria",
-        "image": cv2.imread("assets/forbice.png", cv2.IMREAD_UNCHANGED),
-    },
-    (0, 1, 0, 0, 0): {
-        "id": "ONE",
-        "name": "Uno / Indice Su",
-        "image": cv2.imread("assets/uno.png", cv2.IMREAD_UNCHANGED),
-    },
-    (0, 1, 1, 1, 0): {
-        "id": "THREE",
-        "name": "Tre",
-        "image": cv2.imread("assets/tre.png", cv2.IMREAD_UNCHANGED),
-    },
-    (0, 1, 1, 1, 1): {
-        "id": "FOUR",
-        "name": "Quattro",
-        "image": cv2.imread("assets/quattro.png", cv2.IMREAD_UNCHANGED),
-    },
-    (1, 0, 0, 0, 0): {
-        "id": "THUMBS_UP",
-        "name": "Pollice in Su",
-        "image": cv2.imread("assets/pollice_su.png", cv2.IMREAD_UNCHANGED),
-    },
-    (0, 0, 0, 0, 1): {
-        "id": "PINKY",
-        "name": "Mignolo Su",
-        "image": cv2.imread("assets/mignolo.png", cv2.IMREAD_UNCHANGED),
-    },
-    (1, 0, 0, 0, 1): {
-        "id": "SHAKA",
-        "name": "Shaka / Chiama",
-        "image": cv2.imread("assets/shaka.png", cv2.IMREAD_UNCHANGED),
-    },
-    (0, 1, 0, 0, 1): {
-        "id": "ROCK_ON",
-        "name": "Corna / Rock",
-        "image": cv2.imread("assets/rock.png", cv2.IMREAD_UNCHANGED),
-    },
-    (1, 1, 0, 0, 1): {
-        "id": "SPIDERMAN",
-        "name": "Ti Voglio Bene / Spider-Man",
-        "image": cv2.imread("assets/spiderman.png", cv2.IMREAD_UNCHANGED),
-    },
-
-    # --- Gesture geometriche / speciali (chiave = stringa identificativa) ---
-    "THUMBS_DOWN": {
-        "id": "THUMBS_DOWN",
-        "name": "Pollice in Giu",
-        "image": cv2.imread("assets/pollice_giu.png", cv2.IMREAD_UNCHANGED),
-    },
-    "POINT_RIGHT": {
-        "id": "POINT_RIGHT",
-        "name": "Puntamento Destra",
-        "image": cv2.imread("assets/punta_destra.png", cv2.IMREAD_UNCHANGED),
-    },
-    "POINT_LEFT": {
-        "id": "POINT_LEFT",
-        "name": "Puntamento Sinistra",
-        "image": cv2.imread("assets/punta_sinistra.png", cv2.IMREAD_UNCHANGED),
-    },
-    "OK": {
-        "id": "OK",
-        "name": "Gesto OK",
-        "image": cv2.imread("assets/ok.png", cv2.IMREAD_UNCHANGED),
-    },
-    "PINCH": {
-        "id": "PINCH",
-        "name": "Pizzico / Pinch",
-        "image": cv2.imread("assets/pinch.png", cv2.IMREAD_UNCHANGED),
-    },
-    "VULCAN": {
-        "id": "VULCAN",
-        "name": "Saluto Vulcaniano",
-        "image": cv2.imread("assets/vulcaniano.png", cv2.IMREAD_UNCHANGED),
-    },
-}
-
 mp_drawing = mp.solutions.drawing_utils
 mp_hands = mp.solutions.hands
+
+BASE_DIR = Path(__file__).resolve().parent
+json_path = Path(
+    os.environ.get("GESTURE_DB_PATH", BASE_DIR / "gesture_db.json")
+).expanduser()
+
+def load_gestures_db(json_path):
+    db_file = Path(json_path).expanduser().resolve()
+    if not db_file.is_file():
+        raise FileNotFoundError(f"Gesture database not found: {db_file}")
+
+    with db_file.open("r", encoding="utf-8") as f:
+        items = json.load(f)
+
+    # Accept a plain list, a list wrapped in an object, or a mapping of
+    # gesture keys to records.
+    if isinstance(items, dict):
+        if "gestures" in items:
+            items = items["gestures"]
+        elif "items" in items:
+            items = items["items"]
+        else:
+            items = [
+                {"key": key, **record}
+                for key, record in items.items()
+                if isinstance(record, dict)
+            ]
+    if not isinstance(items, list):
+        raise ValueError(
+            f"Gesture database must contain a list of records: {db_file}"
+        )
+
+    db = {}
+    for index, item in enumerate(items):
+        if not isinstance(item, dict) or not all(
+            field in item for field in ("key", "id", "name")
+        ):
+            raise ValueError(
+                f"Invalid gesture record at index {index} in {db_file}; "
+                "expected key, id, and name"
+            )
+
+        raw_key = item["key"]
+        # Support both JSON arrays and arrays stored as JSON strings.
+        if isinstance(raw_key, str) and raw_key.startswith("["):
+            try:
+                raw_key = json.loads(raw_key)
+            except json.JSONDecodeError:
+                pass
+        key = tuple(raw_key) if isinstance(raw_key, list) else raw_key
+        if not isinstance(key, (tuple, str, int, float)):
+            raise ValueError(f"Invalid gesture key at index {index} in {db_file}")
+
+        img_path = item.get("image_path")
+        image = None
+        if img_path:
+            image_file = Path(img_path).expanduser()
+            if not image_file.is_absolute():
+                image_file = db_file.parent / image_file
+            if image_file.is_file():
+                image = cv2.imread(str(image_file), cv2.IMREAD_UNCHANGED)
+
+        db[key] = {
+            "id": item["id"],
+            "name": item["name"],
+            "image": image,
+        }
+
+    return db
+
+def draw_text(image, text, position, font_scale=1.0, color=(255, 255, 255),
+              thickness=2, outline=8):
+    """Draw readable text with a dark outline and subtle shadow."""
+    x, y = position
+    font = cv2.FONT_HERSHEY_DUPLEX
+    cv2.putText(image, text, (x + 2, y + 3), font, font_scale,
+                (20, 20, 20), thickness + outline, cv2.LINE_AA)
+    cv2.putText(image, text, position, font, font_scale,
+                (20, 20, 20), thickness + 3, cv2.LINE_AA)
+    cv2.putText(image, text, position, font, font_scale,
+                color, thickness, cv2.LINE_AA)
+
+def draw_centered_text(image, text, y, font_scale=1.0,
+                       color=(255, 255, 255), accent=False):
+    """Draw centered text, optionally inside a translucent panel."""
+    font = cv2.FONT_HERSHEY_DUPLEX
+    text_width = cv2.getTextSize(text, font, font_scale, 2)[0][0]
+    x = (image.shape[1] - text_width) // 2
+    if accent:
+        draw_text_panel(image, text, (x, y), font_scale, color,
+                        padding=(18, 12), accent=(0, 200, 255))
+    else:
+        draw_text(image, text, (x, y), font_scale, color, 2, 7)
+
+def draw_text_panel(image, text, position, font_scale=1.0,
+                    color=(255, 255, 255), padding=(16, 10), accent=(0, 200, 255)):
+    """Draw text inside a translucent rounded panel."""
+    font = cv2.FONT_HERSHEY_DUPLEX
+    (text_width, text_height), baseline = cv2.getTextSize(
+        text, font, font_scale, 2
+    )
+    x, y = position
+    pad_x, pad_y = padding
+    left = x - pad_x
+    top = y - text_height - pad_y
+    right = x + text_width + pad_x
+    bottom = y + baseline + pad_y
+
+    overlay = image.copy()
+    cv2.rectangle(overlay, (left, top), (right, bottom), (18, 18, 18), -1)
+    cv2.rectangle(overlay, (left, top), (left + 5, bottom), accent, -1)
+    cv2.addWeighted(overlay, 0.82, image, 0.18, 0, image)
+    draw_text(image, text, position, font_scale, color, 2, 5)
 
 def distance(point_a, point_b):
     #retunr distance between 2 hand point
@@ -124,6 +149,13 @@ def draw_gesture_image(image, gesture):
         return image
 
     gesture_image = gesture["image"]
+    if gesture_image.ndim == 2:
+        gesture_image = cv2.cvtColor(gesture_image, cv2.COLOR_GRAY2BGR)
+    elif gesture_image.ndim == 3 and gesture_image.shape[2] == 1:
+        gesture_image = cv2.cvtColor(gesture_image, cv2.COLOR_GRAY2BGR)
+    elif gesture_image.ndim != 3 or gesture_image.shape[2] not in (3, 4):
+        return image
+
     height, width = image.shape[:2]
     max_width = max(1, width // 5)
     max_height = max(1, height // 4)
@@ -136,28 +168,27 @@ def draw_gesture_image(image, gesture):
     )
 
     gh, gw = gesture_image.shape[:2]
-    x = width - gw - 20
+    x = max(0, width - gw - 20)
     y = 20
+    if y + gh > height:
+        y = max(0, height - gh)
 
     if gesture_image.shape[2] == 4:
         alpha = gesture_image[:, :, 3].astype("float32") / 255.0
         rgb = gesture_image[:, :, :3]
+        target = image[y:y + gh, x:x + gw]
         for channel in range(3):
-            image[y:y + gh, x:x + gw, channel] = (
-                alpha * rgb[:, :, channel]
-                + (1.0 - alpha) * image[y:y + gh, x:x + gw, channel]
-            )
+            target[:, :, channel] = (
+                alpha * rgb[:, :, channel] + (1.0 - alpha) * target[:, :, channel]
+            ).astype(image.dtype)
     else:
         image[y:y + gh, x:x + gw] = gesture_image
 
     return image
 
-def recognize_gesture(fingers_up, landmarks):
+def recognize_gesture(fingers_up, landmarks, gestures_db):
     #normalize distances 
-    palm_size = distance(landmarks[0], landmarks[9])
-
-    if palm_size == 0:
-        palm_size = 1e-6
+    palm_size = max(distance(landmarks[0], landmarks[9]), 1e-6)
 
     thumb_tip = landmarks[4]
     index_tip = landmarks[8]
@@ -171,29 +202,39 @@ def recognize_gesture(fingers_up, landmarks):
     thumb_index_dist = distance(thumb_tip, index_tip) / palm_size
     if thumb_index_dist < 0.25:
         if fingers_up[2:] == [1, 1, 1]:
-            return GESTURES_DB.get("OK")
+            gesture = gestures_db.get("OK")
+            if gesture is not None:
+                return gesture
         elif fingers_up[2:] == [0, 0, 0]:
-            return GESTURES_DB.get("PINCH")
+            gesture = gestures_db.get("PINCH")
+            if gesture is not None:
+                return gesture
 
     # 2. PUNTAMENTO ORIZZONTALE (Destra / Sinistra)
     if fingers_up in ([1, 1, 0, 0, 0], [0, 1, 0, 0, 0]):
         dx = index_tip.x - index_mcp.x
         dy = index_tip.y - index_mcp.y
         if abs(dx) > abs(dy):
-            return GESTURES_DB.get("POINT_RIGHT" if dx > 0 else "POINT_LEFT")
+            gesture = gestures_db.get("POINT_RIGHT" if dx > 0 else "POINT_LEFT")
+            if gesture is not None:
+                return gesture
 
     # 3. POLLICE IN GIÙ (pollice esteso ma punta più in basso del polso)
     if fingers_up == [1, 0, 0, 0, 0] and thumb_tip.y > wrist.y:
-        return GESTURES_DB.get("THUMBS_DOWN")
+        gesture = gestures_db.get("THUMBS_DOWN")
+        if gesture is not None:
+            return gesture
 
     # 4. SALUTO VULCANIANO (tutte su, ma medio e anulare ben separati)
     if fingers_up == [1, 1, 1, 1, 1]:
         gap_index_middle = distance(index_tip, middle_tip) / palm_size
         gap_middle_ring = distance(middle_tip, ring_tip) / palm_size
         if gap_middle_ring > gap_index_middle * 1.8:
-            return GESTURES_DB.get("VULCAN")
+            gesture = gestures_db.get("VULCAN")
+            if gesture is not None:
+                return gesture
 
-    return GESTURES_DB.get(tuple(fingers_up))
+    return gestures_db.get(tuple(fingers_up))
 
 def enhance_image(frame):
 
@@ -277,16 +318,14 @@ def rock_paper_scissors(finger_states, image, start=False):
     if not game["active"]:
         return
 
-    height, width = image.shape[:2]
+    height = image.shape[0]
 
-    def draw_centered(text, y, font_scale):
-        font = cv2.FONT_HERSHEY_SIMPLEX
-        text_width = cv2.getTextSize(text, font, font_scale, 2)[0][0]
-        cv2.putText(image, text, ((width - text_width) // 2, y),
-                    font, font_scale, (0, 0, 255), 2)
+    def draw_centered(text, y, font_scale, accent=False):
+        draw_centered_text(image, text, y, font_scale,
+                           (255, 255, 255), accent)
 
     center_y = height // 2
-    draw_centered("Rock Paper Scissors", center_y - 60, 0.8)
+    draw_centered("Rock Paper Scissors", center_y - 70, 1.0, accent=True)
 
     if game["phase"] == "countdown":
         elapsed = now - game["round_started"]
@@ -343,6 +382,7 @@ def rock_paper_scissors(finger_states, image, start=False):
 
 def main():
     cap = cv2.VideoCapture(0)
+    GESTURES_DB = load_gestures_db(json_path)
 
     with mp_hands.Hands(min_detection_confidence=DETECTION_CONFIDENCE, min_tracking_confidence=TRACKING_CONFIDENCE) as hands:
         while True:
@@ -368,7 +408,7 @@ def main():
                     hand_landmarks, hand_label
                 )
                 gesture = recognize_gesture(
-                    finger_states, hand_landmarks.landmark
+                    finger_states, hand_landmarks.landmark, GESTURES_DB
                 )
 
             # Draw landmarks on image
@@ -382,22 +422,32 @@ def main():
         
             key = cv2.waitKey(1) & 0xFF
             game_was_active = getattr(rock_paper_scissors, "game", {}).get("active", False)
-            game_started = key == ord('s') and not game_was_active
             if key == ord('s'):
                 rock_paper_scissors(finger_states, image, start=True)
             elif game_was_active:
                 rock_paper_scissors(finger_states, image)
 
-            if not game_was_active and not game_started:
-                cv2.putText(
-                    image, f"Fingers: {sum(finger_states)}", (50, 50),
-                    cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2,
+            if not game_was_active and key != ord('s'):
+                draw_text_panel(
+                    image,
+                    f"Dita: {sum(finger_states)}",
+                    (62, 62),
+                    0.85,
+                    (255, 255, 255),
+                    padding=(14, 8),
+                    accent=(0, 200, 255),
                 )
                 if gesture:
-                    cv2.putText(
-                        image, gesture["name"], (50, 90),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2,
+                    draw_text_panel(
+                        image,
+                        gesture["name"],
+                        (62, 112),
+                        0.72,
+                        (255, 255, 255),
+                        padding=(14, 8),
+                        accent=(80, 220, 120),
                     )
+                    draw_gesture_image(image, gesture)
 
             cv2.imshow('Finger Counter', image)
 

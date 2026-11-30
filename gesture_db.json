@@ -1,0 +1,88 @@
+
+    {
+        "0,0,0,0,0": {
+            "id": "ROCK",
+            "name": "Rock / Fist",
+            "image": "assets/sasso.png"
+        },
+        "1,1,1,1,1": {
+            "id": "PAPER",
+            "name": "Paper / Open Hand",
+            "image": "assets/carta.png"
+        },
+        "0,1,1,0,0": {
+            "id": "SCISSORS",
+            "name": "Scissors / Victory",
+            "image": "assets/forbice.png"
+        },
+        "0,1,0,0,0": {
+            "id": "ONE",
+            "name": "One / Index Finger Up",
+            "image": "assets/uno.png"
+        },
+        "0,1,1,1,0": {
+            "id": "THREE",
+            "name": "Three",
+            "image": "assets/tre.png"
+        },
+        "0,1,1,1,1": {
+            "id": "FOUR",
+            "name": "Four",
+            "image": "assets/quattro.png"
+        },
+        "1,0,0,0,0": {
+            "id": "THUMBS_UP",
+            "name": "Thumbs Up",
+            "image": "assets/pollice_su.png"
+        },
+        "0,0,0,0,1": {
+            "id": "PINKY",
+            "name": "Pinky Up",
+            "image": "assets/mignolo.png"
+        },
+        "1,0,0,0,1": {
+            "id": "SHAKA",
+            "name": "Shaka / Call Me",
+            "image": "assets/shaka.png"
+        },
+        "0,1,0,0,1": {
+            "id": "ROCK_ON",
+            "name": "Horns / Rock",
+            "image": "assets/rock.png"
+        },
+        "1,1,0,0,1": {
+            "id": "SPIDERMAN",
+            "name": "I Love You / Spider-Man",
+            "image": "assets/spiderman.png"
+        },
+        "THUMBS_DOWN": {
+            "id": "THUMBS_DOWN",
+            "name": "Thumbs Down",
+            "image": "assets/pollice_giu.png"
+        },
+        "POINT_RIGHT": {
+            "id": "POINT_RIGHT",
+            "name": "Point Right",
+            "image": "assets/punta_destra.png"
+        },
+        "POINT_LEFT": {
+            "id": "POINT_LEFT",
+            "name": "Point Left",
+            "image": "assets/punta_sinistra.png"
+        },
+        "OK": {
+            "id": "OK",
+            "name": "OK Gesture",
+            "image": "assets/ok.png"
+        },
+        "PINCH": {
+            "id": "PINCH",
+            "name": "Pinch",
+            "image": "assets/pinch.png"
+        },
+        "VULCAN": {
+            "id": "VULCAN",
+            "name": "Vulcan Salute",
+            "image": "assets/vulcaniano.png"
+        }
+    }
