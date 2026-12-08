@@ -1,7 +1,5 @@
-import ast
 import json
 import math
-import os
 import random
 import time
 from collections import Counter, deque
@@ -18,7 +16,7 @@ CLAHE = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
 DETECTION_CONFIDENCE, TRACKING_CONFIDENCE = 0.7, 0.6
 HISTORY = 5  # frames used to smooth fingers and gesture
 
-JSON_PATH = Path(os.environ.get("GESTURE_DB_PATH", Path(__file__).resolve().parent / "gesture_db.json"))
+JSON_PATH = Path(__file__).resolve().parent / "gesture_db.json"
 
 # Colors (BGR)
 ACCENT, WIN = (190, 220, 30), (55, 220, 160)
@@ -36,11 +34,9 @@ def parse_key(key):
         s = key.strip()
         if len(s) == 5 and set(s) <= {"0", "1"}:
             return tuple(map(int, s))
-        parts = [p.strip() for p in s.split(",")]
+        parts = [p.strip() for p in s.strip("()[]").split(",")]
         if len(parts) == 5 and all(p in ("0", "1") for p in parts):
             return tuple(map(int, parts))
-        if s.startswith(("(", "[")):
-            key = ast.literal_eval(s)
     return tuple(key) if isinstance(key, (list, tuple)) else key
 
 
@@ -72,9 +68,8 @@ def load_gestures_db(path):
         image = None
         if isinstance(img, str) and img.strip():
             image_path = Path(img).expanduser()
-            candidates = ([image_path] if image_path.is_absolute() else
-                          [path.parent / image_path, Path(__file__).resolve().parent / image_path,
-                           Path.cwd() / image_path])
+            candidates = ([image_path] if image_path.is_absolute()
+                          else [path.parent / image_path, Path.cwd() / image_path])
             checked = set()
             for candidate in candidates:
                 candidate = candidate.resolve()
@@ -204,23 +199,27 @@ def draw_finger_hud(image, fingers, gesture=None, hand=None):
             cv2.line(image, (px, py), (px + dx * c, py), ACCENT, s(2), cv2.LINE_AA)
             cv2.line(image, (px, py), (px, py + dy * c), ACCENT, s(2), cv2.LINE_AA)
         by = max(s(38), t - s(17))
-        panel(image, l, by, s(105), s(16), PANEL, 0.86, WIN)
-        text(image, "Hand detected", l + s(10), by + s(11), 0.24 * k)
+        panel(image, l, by, s(112), s(16), PANEL, 0.86, WIN)
+        text(image, "Hand detected", l + s(18), by + s(11), 0.24 * k)
 
     # Bottom hint
     hint, size = "Press S to play Rock, Paper, Scissors", 0.34 * k
     hw = cv2.getTextSize(hint, FONT, size, 1)[0][0]
-    hx = max(m, (W - hw - s(22)) // 2)
-    panel(image, hx, H - s(37), min(W - hx - m, hw + s(22)), s(27), (20, 38, 45), 0.91, ACCENT)
-    text(image, hint, hx + s(11), H - s(15), size)
+    bw = hw + s(31)
+    hx = max(m, (W - bw) // 2)
+    panel(image, hx, H - s(37), min(W - hx - m, bw), s(27), (20, 38, 45), 0.91, ACCENT)
+    text(image, hint, hx + s(20), H - s(15), size)
 
 
 # ---------------------------------------------------------------- Rock Paper Scissors
 class RPSGame:
+    PRIMARY_MOVES = {
+        "Rock": (0, 0, 0, 0, 0),
+        "Paper": (1, 1, 1, 1, 1),
+        "Scissors": (0, 1, 1, 0, 0),
+    }
     MOVES = {
-        (0, 0, 0, 0, 0): "Rock",
-        (1, 1, 1, 1, 1): "Paper",
-        (0, 1, 1, 0, 0): "Scissors",
+        **{v: k for k, v in PRIMARY_MOVES.items()},
         (1, 1, 1, 0, 0): "Scissors",  # pollice leggermente aperto nelle forbici
     }
     BEATS = {"Rock": "Scissors", "Paper": "Rock", "Scissors": "Paper"}
@@ -256,7 +255,7 @@ class RPSGame:
         elif self.phase == "result" and age >= 1.5:
             if self.outcome == "invalid":
                 if self.invalid_streak >= self.MAX_INVALID_RETRIES:
-                    if self.round > 1 or sum(self.score) > 0:
+                    if self.round > 1:
                         self._go("final")
                     else:
                         self.stop()
@@ -289,11 +288,6 @@ class RPSGame:
         self._go("result")
 
 
-MOVE_KEYS = {
-    "Rock": (0, 0, 0, 0, 0),
-    "Paper": (1, 1, 1, 1, 1),
-    "Scissors": (0, 1, 1, 0, 0),
-}
 RESULT_TEXT = {
     "win": "YOU WON THE ROUND!",
     "lose": "COMPUTER WON THE ROUND",
@@ -358,7 +352,8 @@ def draw_result(image, game, db, k, s):
         x, won = left + i * (cw + gap), i == winner
         panel(image, x, top, cw, ch, (25, 55, 48) if won else GRAY, 0.95, WIN if won else None)
         text(image, owner, x + s(12), top + s(20), 0.24 * k, MUTED)
-        icon, c = get_icon(db.get(MOVE_KEYS.get(move)), s(62)), (x + cw // 2, top + s(58))
+        icon = get_icon(db.get(RPSGame.PRIMARY_MOVES.get(move)), s(62))
+        c = (x + cw // 2, top + s(58))
         if icon is not None:
             overlay_rgba(image, icon, c[0] - icon.shape[1] // 2, c[1] - icon.shape[0] // 2)
         else:
@@ -396,11 +391,11 @@ def distance(a, b):
     return math.dist((a.x, a.y, a.z), (b.x, b.y, b.z))
 
 
-def raise_fingers(hand, label=None):
-    # (thumb, index, middle, ring, pinky) as 0/1. Fingers are 'up' when the tip is
-    # farther from the wrist than the middle joint, so it works at any hand orientation.
+def raise_fingers(hand):
+    # (thumb, index, middle, ring, pinky) as 0/1. Orientation-independent:
+    # thumb tip farther from pinky base than IP joint; other tips farther from wrist than PIP.
     lm = hand.landmark
-    thumb = lm[4].x < lm[3].x if label == "Right" else lm[4].x > lm[3].x
+    thumb = distance(lm[4], lm[17]) > distance(lm[3], lm[17])
     return (int(thumb), *(int(distance(lm[0], lm[t]) > distance(lm[0], lm[t - 2]))
                           for t in (8, 12, 16, 20)))
 
@@ -436,7 +431,6 @@ def vote(history):
     return Counter(history).most_common(1)[0][0] if history else None
 
 
-
 def main():
     db = load_gestures_db(JSON_PATH)
     by_id = {g["id"]: g for g in db.values()}
@@ -463,8 +457,7 @@ def main():
             hand = (results.multi_hand_landmarks or [None])[0]
             fingers = gesture = None
             if hand:
-                label = results.multi_handedness[0].classification[0].label
-                fingers = raise_fingers(hand, label)
+                fingers = raise_fingers(hand)
                 gesture = recognize_gesture(fingers, hand.landmark, db)
                 mp_drawing.draw_landmarks(image, hand, mp_hands.HAND_CONNECTIONS)
             finger_hist.append(fingers)
@@ -484,7 +477,7 @@ def main():
                 draw_finger_hud(image, fingers or (0,) * 5, gesture, hand)
             cv2.imshow("Finger Counter", image)
 
-            if key in (ord("q"), ord("Q")):
+            if key in (ord("q"), ord("Q")) or cv2.getWindowProperty("Finger Counter", cv2.WND_PROP_VISIBLE) < 1:
                 break
 
     cap.release()
