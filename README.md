@@ -88,11 +88,3 @@ Finger_reader.py   main program
 gesture_db.json    gesture names, ids and icon paths
 assets/            PNG icons for each gesture
 ```
-
-## Credits
-
-- Based on [d-kleine/finger_counter_webcam](https://github.com/d-kleine/finger_counter_webcam)
-- [OpenCV](https://opencv.org/) and [MediaPipe Hands](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker)
-- Built with the help of generative AI tools, described in the project report
-
-Author: Vincenzo Acquaviva, [4EISA] Image Processing, Lab 4
