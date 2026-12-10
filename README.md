@@ -3,8 +3,6 @@
 Real-time hand gesture recognition with a webcam, built with **OpenCV** and **MediaPipe Hands**.
 It counts raised fingers, recognizes **17 gestures**, and includes a best-of-three **Rock, Paper, Scissors** game against the computer.
 
-[Demo video](https://youtu.be/Lc0nyx4h4Q4)
-
 ## Features
 
 - Finger counting (0 to 5) that works at any hand orientation (tilted, rotated, left or right hand)
